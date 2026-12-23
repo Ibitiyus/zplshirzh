@@ -1,9 +1,9 @@
 @font-face{font-family:pixel;src:url(files/press-start-2p-latin-400-normal.woff2)}
 @font-face{font-family:pixel;src:url(files/press-start-2p-cyrillic-400-normal.woff2);unicode-range:U+0400-04FF}
 *{box-sizing:border-box}
-body{margin:0;height:600vh;font:clamp(11px,1.08vw,21px)/1.5 pixel,monospace}
+body{margin:0;height:1450vh;font:clamp(11px,1.08vw,21px)/1.5 pixel,monospace}
 main,canvas,#intro,#journey{position:fixed;inset:0;width:100%;height:100%;overflow:hidden}
-canvas{image-rendering:pixelated}
+canvas{cursor:pointer}
 #intro{display:grid;place-items:center;background:white;animation:exit 2.4s forwards;pointer-events:none}
 #intro:before{content:'';position:absolute;inset:-40%;background:black;animation:wipe 2.4s forwards}
 strong{font:normal 8.6vw pixel;color:white;mix-blend-mode:difference;animation:appear 2.4s}
@@ -14,8 +14,8 @@ strong{font:normal 8.6vw pixel;color:white;mix-blend-mode:difference;animation:a
 #person{width:18vw;height:min(50vw,82vh);position:relative}
 section{width:71vw;height:min(50vw,82vh);border:clamp(2px,.21vw,5px) solid;border-radius:2vw;position:relative;padding:3.5vw}
 #messages{height:82%;overflow:auto}
-article{width:74%;background:#6094dc;color:white;border:2px solid #293bd7;padding:1.2vw;border-radius:1vw;margin-bottom:1.2vw;animation:pop .28s}
-article span{color:black;display:block;text-decoration:underline;margin-bottom:.6em}
+.reply{width:74%;background:#6094dc;color:white;border:2px solid #293bd7;padding:1.2vw;border-radius:1vw;margin-bottom:1.2vw;animation:pop .28s}
+.reply span{color:black;display:block;text-decoration:underline;margin-bottom:.6em}
 button{color:white;background:black;border:0;border-radius:1vw;font:inherit;cursor:pointer;padding:1em 2em}
 button:hover{background:#293bd7}
 #advance{position:absolute;right:3.5vw;bottom:3vw;width:17vw;min-width:130px}
@@ -30,11 +30,25 @@ p{background:white;color:black;border:3px solid;margin:0;padding:13px 18px;box-s
  #hero{flex-direction:column}
  #person{height:32dvh;width:40vw;align-self:flex-start;margin-left:5vw}
  section{width:92vw;height:59dvh;padding:5vw;border-radius:18px}
- article{width:95%;padding:12px;margin-bottom:10px;border-radius:10px}
+ .reply{width:95%;padding:12px;margin-bottom:10px;border-radius:10px}
  footer{bottom:13%}
 }
 .fedya{position:absolute;height:100%;aspect-ratio:998/1575;left:50%;translate:-46% 0;pointer-events:none}
 .fedya img{position:absolute;width:100%;height:100%;clip-path:polygon(0 10.1%,100% 17.45%,100% 100%,0 100%)}
 .fedya .head{clip-path:polygon(0 0,100% 0,100% 17.55%,0 10.2%);transform-origin:57% 14%}
-#journey .fedya{bottom:24%;height:min(30dvh,48vw);transform-origin:50% 100%}
-#chat{bottom:58%}
+.reply{display:block;text-align:left}
+.reply:hover{background:#436fc3}
+#journey{pointer-events:none;text-shadow:0 2px 6px #10103066}
+#journey button{pointer-events:auto;font:600 15px Arial;border-radius:30px;padding:13px 22px;background:#14142ce6;color:white}
+#journey button:hover{background:#393768}
+#journey #chat button{background:#fff;color:#16152e;box-shadow:0 8px 26px #14122a24;animation:pop .3s}
+#chat{top:12%;bottom:auto;gap:6px}
+#action{position:absolute;bottom:15%;left:50%;transform:translateX(-50%);white-space:nowrap}
+#journey #action{background:white;color:#1b1933}
+#journey #action:hover{background:#ffe895}
+footer{bottom:6%;font-size:clamp(12px,1.3vw,20px)}
+@media(max-width:700px){footer{bottom:5%}#action{bottom:19%}#journey button{font-size:13px;padding:12px 15px}#chat{top:14%}}
+@media(max-width:500px){
+ footer{bottom:11%;font-size:10px}
+ #next{bottom:3%}
+}
