@@ -4,14 +4,27 @@ function startWorlds(sceneCount, visit) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true })
   const eye = new T.PerspectiveCamera(63, 1, 0.1, 110)
   const mirror = new T.PerspectiveCamera()
-  const target = new T.WebGLRenderTarget(1024, 576)
+  const target = new T.WebGLRenderTarget(1, 1)
+  const passes = [new T.WebGLRenderTarget(1, 1), new T.WebGLRenderTarget(1, 1)]
+  let reflectedWorld = -1, reflectedAt = -Infinity
+  function bufferScale(width, height, desired, budget) {
+    return Math.min(desired, Math.sqrt(budget / (width * height)),
+      renderer.capabilities.maxTextureSize / Math.max(width, height))
+  }
   function resize() {
     eye.aspect = innerWidth / innerHeight
     eye.fov = eye.aspect < 1 ? 79 : 63
     eye.updateProjectionMatrix()
-    renderer.setSize(innerWidth, innerHeight)
-    renderer.setPixelRatio(Math.min(1.6, devicePixelRatio))
-    target.setSize(Math.round(innerWidth * 0.67), Math.round(innerHeight * 0.67))
+    const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight)
+    const dpr = bufferScale(w, h, Math.min(1.6, devicePixelRatio || 1), 2500000)
+    renderer.setDrawingBufferSize(w, h, dpr)
+    // The full-size canvas stays sharp; only the two blended views and the reflection are cheaper.
+    const transition = bufferScale(w, h, dpr * 0.75, 1100000)
+    const reflection = bufferScale(w, h, 0.55, 360000)
+    for (const pass of passes)
+      pass.setSize(Math.max(1, Math.round(w * transition)), Math.max(1, Math.round(h * transition)))
+    target.setSize(Math.max(1, Math.round(w * reflection)), Math.max(1, Math.round(h * reflection)))
+    reflectedWorld = -1
   }
   resize()
   addEventListener('resize', resize)
@@ -24,7 +37,8 @@ function startWorlds(sceneCount, visit) {
   const box = new T.BoxGeometry()
   const pillar = new T.CylinderGeometry(1, 1, 1, 28)
   const oval = new T.SphereGeometry(1, 10, 7)
-  const leaf = new T.SphereGeometry(1, 7, 5)
+  // Leaves are flattened to a few pixels. Keep their volume without full sphere detail.
+  const leaf = new T.SphereGeometry(1, 5, 3)
   const stone = 0x938569,
     trim = 0xb9a77d,
     dark = 0x4d4833,
@@ -57,7 +71,7 @@ function startWorlds(sceneCount, visit) {
   const luminous = new T.MeshBasicMaterial({ side: T.DoubleSide })
   const dummy = new T.Object3D()
 
-  function build(index) {
+  function* build(index) {
     const [sky, fog, density, strength] = [
       [0x071531, 0x597ca3, 0.015, 2],
       [0xffe6af, 0xf6be87, 0.028, 5],
@@ -70,6 +84,11 @@ function startWorlds(sceneCount, visit) {
     scene.background = new T.Color(sky)
     scene.fog = new T.FogExp2(fog, density)
     const batches = new Map()
+    const materials = new Map()
+    function tinted(color) {
+      if (!materials.has(color)) materials.set(color, new T.MeshStandardMaterial({ color, map: surface.map }))
+      return materials.get(color)
+    }
     let seed = 92
     function rand() {
       seed = (seed * 16807) % 2147483647
@@ -112,13 +131,16 @@ function startWorlds(sceneCount, visit) {
         new T.TubeGeometry(path, 32, r, 12, false),
         color === 0x413021 || color === 0x473b22
           ? bark
-          : new T.MeshStandardMaterial({ color, map: surface.map }),
+          : tinted(color),
       )
       mesh.castShadow = mesh.receiveShadow = true
       scene.add(mesh)
     }
+    const hoops = new Map()
     function hoop(x, y, z, r, thickness, color) {
-      const geo = new T.TorusGeometry(r, thickness, 10, 96)
+      const key = r + ':' + thickness
+      if (!hoops.has(key)) hoops.set(key, new T.TorusGeometry(r, thickness, 10, 96))
+      const geo = hoops.get(key)
       add(geo, color, x, y, z, 1, 1, 1)
     }
     function shaft(x, z, h) {
@@ -165,7 +187,7 @@ function startWorlds(sceneCount, visit) {
         )
       }
     }
-    function tree(x, z, sign) {
+    function* tree(x, z, sign) {
       const trunk = [
         [x, 0, z],
         [x + 0.48, 2, z],
@@ -175,6 +197,7 @@ function startWorlds(sceneCount, visit) {
         [x, 13, z],
       ]
       for (let j = 0; j < 13; j++) {
+        yield
         const a = (j * tau) / 13
         const path = trunk.map(([u, y, v], k) => [
           u + Math.sin(a + k * 0.38) * (k ? 0.66 : 1.75),
@@ -184,6 +207,7 @@ function startWorlds(sceneCount, visit) {
         tube(path, 0.24 + rand() * 0.16, 0x413021)
       }
       for (let j = 0; j < 10; j++) {
+        yield
         const end = x + sign * (rand() * 5 - 1),
           h = 7 + rand() * 5,
           depth = z + rand() * 6 - 3
@@ -198,6 +222,7 @@ function startWorlds(sceneCount, visit) {
           0x473b22,
         )
         for (let k = 0; k < (index === 5 ? 190 : 90); k++) {
+          if ((k & 31) === 0) yield
           const u = end + rand() * 4 - 2,
             v = depth + rand() * 4 - 2
           add(
@@ -245,18 +270,23 @@ function startWorlds(sceneCount, visit) {
       scene.add(points)
       return points
     }
+    const rigidParts = new Map()
     function moving(geo, color, x, y, z, parent = scene) {
-      const node = new T.Mesh(geo, new T.MeshStandardMaterial({ color, map: surface.map }))
+      const node = new T.Mesh(geo, tinted(color))
       node.position.set(x, y, z)
       parent.add(node)
+      const key = parent.uuid + geo.uuid + node.material.uuid
+      if (!rigidParts.has(key)) rigidParts.set(key, [])
+      rigidParts.get(key).push(node)
       return node
     }
-    function mountains(snow) {
+    function* mountains(snow) {
       const range = new T.PlaneGeometry(134, 70, 200, 94)
       range.rotateX(-Math.PI / 2)
       const pos = range.attributes.position
       const colors = []
       for (let i = 0; i < pos.count; i++) {
+        if ((i & 511) === 0) yield
         const x = pos.getX(i),
           z = pos.getZ(i)
         const ridge = Math.sin(x * 0.29 + z * 0.13) + Math.cos(z * 0.39 - x * 0.18)
@@ -278,20 +308,24 @@ function startWorlds(sceneCount, visit) {
       add(cone, brass, x, y + 1, z, 0.34, 0.31, 0.34)
       for (const dx of [-0.21, 0.21]) add(pillar, brass, x + dx, y + 0.68, z, 0.022, 0.49, 0.022)
     }
-    function observatory() {
-      mountains(true)
+    function* observatory() {
+      yield* mountains(true)
       const stars = particles(4200, 0xfffcdd, 0.05)
       stars.position.y = 7
       for (let j = 0; j < 20; j++) {
+        yield
         const z = 15 - j * 1.25
         for (let k = -3; k <= 3; k++) add(box, 0x697285, k * 1.29, -0.23, z, 1.28, 0.45, 1.24)
         for (const sign of sides) {
+          yield
           add(box, brass, sign * 3.1, 0.01, z, 0.06, 0.02, 1.24)
           if (j % 3 === 0) lantern(sign * 3.7, 0.42, z)
         }
       }
       for (const sign of sides) {
+        yield
         for (let j = 0; j < 5; j++) {
+          yield
           const z = 11 - j * 5
           shaft(sign * 5, z, 8)
           add(cone, 0x39527e, sign * 5, 9, z, 1.2, 2.4, 1.2)
@@ -301,9 +335,11 @@ function startWorlds(sceneCount, visit) {
         }
       }
       for (let j = 0; j < 4; j++) {
+        yield
         const z = 9 - j * 5
         for (const r of [5.45, 5.67, 6]) hoop(0, 3, z, r, 0.07, brass)
         for (let k = 0; k < 80; k++) {
+          yield
           const a = (k * tau) / 80
           add(
             box,
@@ -345,17 +381,20 @@ function startWorlds(sceneCount, visit) {
         stars.rotation.y = t * 0.009
       })
     }
-    function harbor() {
-      mountains(false)
+    function* harbor() {
+      yield* mountains(false)
       const bridge = new T.Group()
       bridge.position.set(0, 0, 4)
       scene.add(bridge)
       for (let j = 0; j < 22; j++) {
+        yield
         const plank = moving(box, 0xac7040, 0, 0, -0.55 * j, bridge)
         plank.scale.set(5, 0.25, 0.535)
       }
       for (const sign of sides) {
+        yield
         for (let j = 0; j < 24; j++) {
+          yield
           const z = 16 - j * 0.6
           if (z > 4) add(box, 0xbc8854, 0, -0.15, z, 7, 0.3, 0.58)
           if (j % 4 === 0) {
@@ -373,6 +412,7 @@ function startWorlds(sceneCount, visit) {
           }
         }
         for (let j = 0; j < 9; j++) {
+          yield
           const x = sign * (6 + rand() * 7),
             z = 10 - j * 3.7,
             h = 3 + rand() * 6
@@ -385,6 +425,7 @@ function startWorlds(sceneCount, visit) {
           }
         }
         for (let j = 0; j < 3; j++) {
+          yield
           const x = sign * (4 + j * 0.65),
             z = 8 - j * 9
           add(pillar, rope, x, 5, z, 0.14, 12, 0.14)
@@ -413,17 +454,20 @@ function startWorlds(sceneCount, visit) {
       for (let j = 0; j < 9; j++) add(box, stone, 0, -0.46, -8.6 - j * 1.3, 6, 0.86, 1.29)
       updates.push((t, p) => (bridge.rotation.x = (1 - p) * 0.67))
     }
-    function garden() {
+    function* garden() {
       for (let j = 0; j < 23; j++) {
+        yield
         for (let k = -6; k <= 6; k++) add(box, 0xcbb49e, k * 1.4, -0.23, 15 - j * 1.4, 1.39, 0.45, 1.39)
       }
       for (const sign of sides) {
+        yield
         for (let j = 0; j < 6; j++) {
+          yield
           const z = 12 - j * 5
           shaft(sign * 7, z, 6)
           if (j < 5) arch(sign * 7, 4, z - 2.5, 2.43, 2.9, true)
           for (let k = 0; k < 7; k++) vine(sign * 6.4, 6, z + rand(), rand() * 28)
-          if (j % 2 === 0) tree(sign * 8.4, z, sign)
+          if (j % 2 === 0) yield* tree(sign * 8.4, z, sign)
           lantern(sign * 4, 0.43, z)
         }
       }
@@ -442,6 +486,7 @@ function startWorlds(sceneCount, visit) {
         add(pillar, brass, x, 2.6, z, 0.36, 5, 0.36)
         add(cone, 0xb03a43, x, 5.9, z, r + 0.33, 2.7, r + 0.33)
         for (let k = 0; k < 48; k++) {
+          yield
           const a = (k * tau) / 48,
             u = Math.cos(a),
             v = Math.sin(a)
@@ -474,20 +519,24 @@ function startWorlds(sceneCount, visit) {
         petals.position.y = Math.cos(t) * p
       })
     }
-    function forge() {
+    function* forge() {
       const rotors = []
       add(box, stone, 0, -3, 0, 27, 1, 50)
       add(box, stone, 0, 7, -24, 28, 22, 1)
       for (let j = 0; j < 30; j++) {
+        yield
         const z = 16 - j * 1.1
         add(box, stone, 0, -0.25, z, 6, 0.49, 1.09)
         for (const sign of sides) {
+          yield
           add(box, brass, sign * 2.85, 0.02, z, 0.12, 0.1, 1.1)
           if (j % 4 === 0) lantern(sign * 2.6, 0.48, z)
         }
       }
       for (const sign of sides) {
+        yield
         for (let j = 0; j < 7; j++) {
+          yield
           const z = 13 - j * 5
           shaft(sign * 6, z, 14)
           for (let k = 0; k < 3; k++) {
@@ -502,6 +551,7 @@ function startWorlds(sceneCount, visit) {
         }
       }
       for (let j = 0; j < 45; j++) {
+        yield
         add(oval, stone, rand() * 32 - 16, 16 + rand() * 4, rand() * 38 - 21, 5, 4, 6)
         add(oval, stone, rand() * 32 - 16, rand() * 18, -25, 4, 5, 4)
       }
@@ -521,6 +571,7 @@ function startWorlds(sceneCount, visit) {
         for (const rad of [r, r * 0.83, r * 0.22])
           moving(new T.TorusGeometry(rad, 0.13, 10, 72), brass, 0, 0, 0, gear)
         for (let k = 0; k < 36; k++) {
+          yield
           const a = (k * tau) / 36
           const tooth = moving(box, 0xae6526, r * Math.cos(a), r * Math.sin(a), 0, gear)
           tooth.rotation.z = a
@@ -539,12 +590,14 @@ function startWorlds(sceneCount, visit) {
         sparks.position.y = Math.sin(t * 0.72) * 1.8
       })
     }
-    function grove() {
+    function* grove() {
       for (let j = 0; j < 13; j++) {
+        yield
         for (const sign of sides) {
+          yield
           const z = 14 - j * 3
           const x = sign * (4 + rand() * 4)
-          if (j % 3 === 0) tree(x, z, sign)
+          if (j % 3 === 0) yield* tree(x, z, sign)
           else add(pillar, rope, x, 7, z, 0.6 + rand(), 17, 0.8, 0, 0, 0.13 * sign, bark)
           for (let k = 0; k < 12; k++)
             add(oval, 0xa2ad54, sign * (2 + rand() * 13), rand() - 0.6, z + rand(), 2, 1.3, 2)
@@ -556,11 +609,13 @@ function startWorlds(sceneCount, visit) {
         emissive: 0x006a95, emissiveMap: surface.map, roughness: 0.42
       })
       for (let j = 0; j < 20; j++) {
+        yield
         const x = Math.sin(j * 9) * 13
         add(pillar, rope, x, 9, -24 - j * 0.6, 1, 21, 1, 0, 0, Math.sin(j) * 0.2, bark)
       }
       const hat = new T.SphereGeometry(1, 24, 12, 0, tau, 0, Math.PI / 2)
       for (let j = 0; j < 140; j++) {
+        yield
         const x = (j % 2 ? 1 : -1) * (2.2 + rand() * 7),
           z = rand() * 32 - 18,
           h = 0.6 + rand() ** 4 * 4
@@ -568,6 +623,7 @@ function startWorlds(sceneCount, visit) {
         add(hat, j % 3 ? 0x42c8e3 : 0xff8a9f, x, h, z, h * 0.54, h * 0.42, h * 0.54, 0, 0, 0, caps)
         add(pillar, 0xffefdd, x, h - 0.02, z, h * 0.53, 0.04, h * 0.53)
         for (let k = 0; k < 9; k++) {
+          yield
           const a = (k * tau) / 9
           spark(x + Math.sin(a) * h * 0.42, h * 1.26, z + Math.cos(a) * h * 0.42, h * 0.034)
         }
@@ -586,10 +642,12 @@ function startWorlds(sceneCount, visit) {
         flies.material.size = 0.018 + p * 0.085
       })
     }
-    function cathedral() {
+    function* cathedral() {
       for (let j = 0; j < 6; j++) {
+        yield
         const z = 14 - j * 5.2
         for (const sign of [-1, 1]) {
+          yield
           const x = sign * 5.5
           shaft(x, z, 9)
           if (j < 5) arch(x, 7, z - 2.6, 2.4, 3.8, true)
@@ -609,6 +667,7 @@ function startWorlds(sceneCount, visit) {
       const rear = -12.5
       // Individual voussoirs enclose the rose above the lancets.
       for (let i = 0; i < 96; i++) {
+        yield
         const a = (tau * (i + 0.5)) / 96
         const reach = Math.min(5.1 / Math.abs(Math.cos(a)), 4.1 / Math.abs(Math.sin(a)))
         const mid = (reach + 3.82) / 2
@@ -627,8 +686,10 @@ function startWorlds(sceneCount, visit) {
         )
       }
       for (let j = 0; j < 20; j++) {
+        yield
         const z = 13 - j * 1.35
         for (const sign of [-1, 1]) {
+          yield
           add(box, stone, sign * 7.8, 10, z, 5.3, 0.46, 1.34)
           for (let i = 0; i < 4; i++) {
             add(box, stone, sign * 9.3, 0.85 + i * 2.35, z, 0.51, 2.32, 1.28, 0, 0, 0, masonry)
@@ -643,6 +704,7 @@ function startWorlds(sceneCount, visit) {
       add(disk, 0xffedb5, 0, 11.3, rear, 3.81, 3.81, 1, 0, 0, 0, luminous)
       for (const radius of [3.9, 3.61, 3.32, 2.42, 1.17, 0.58]) hoop(0, 11.3, -12, radius, 0.1, dark)
       for (let k = 0; k < 16; k++) {
+        yield
         const a = (k * tau) / 16
         const x = Math.sin(a),
           y = Math.cos(a)
@@ -651,6 +713,7 @@ function startWorlds(sceneCount, visit) {
         hoop(x * 2.9, 11.3 + y * 2.9, -12, 0.49, 0.063, dark)
       }
       for (let j = -2; j <= 2; j++) {
+        yield
         const x = j * 2
         add(box, glass[j + 2], x, 5, rear, 1.94, 4, 0.1, 0, 0, 0, luminous)
         arch(x, 5.45, -12, 0.86, 1.38)
@@ -658,15 +721,19 @@ function startWorlds(sceneCount, visit) {
         for (let k = 0; k < 6; k++) add(box, dark, x, 3.28 + k * 0.61, -12, 1.93, 0.038, 0.12)
       }
       for (let j = 0; j < 13; j++) {
+        yield
         const z = -2 - j * 0.68
         for (let k = -4; k <= 4; k++) {
+          yield
           add(box, stone, k * 1.19, 0.17 * j - 0.12, z, 1.18, 0.36, 0.67)
           add(box, trim, k * 1.19, 0.17 * j + 0.07, z + 0.29, 1.18, 0.055, 0.12)
         }
       }
       add(box, stone, 0, 1, -11, 11, 2.27, 3)
       for (const sign of [-1, 1]) {
+        yield
         for (let j = 0; j < 26; j++) {
+          yield
           const z = j * 0.89 - 5
           for (let k = 0; k < 5; k++) {
             const x = sign * (3.25 + k * 1.13 + Math.sin(j * 0.5) * 0.49)
@@ -691,12 +758,14 @@ function startWorlds(sceneCount, visit) {
           }
         }
       }
-      tree(-4.4, 6, 1)
-      tree(6, -3, 1)
-      tree(6, 12, 1)
+      yield* tree(-4.4, 6, 1)
+      yield* tree(6, -3, 1)
+      yield* tree(6, 12, 1)
       const fire = new T.MeshBasicMaterial({ color: 0xfff8ca })
       for (const sign of [-1, 1]) {
+        yield
         for (let j = 0; j < 6; j++) {
+          yield
           const x = sign * 3.43,
             z = -9 + j * 4
           if (sign === -1 && j === 4) continue
@@ -719,6 +788,7 @@ function startWorlds(sceneCount, visit) {
       // Translucent shafts of light terminate above the water.
       const beamGeometry = new T.PlaneGeometry(1, 1)
       for (let i = 0; i < 18; i++) {
+        yield
         const beam = new T.Mesh(
           beamGeometry,
           new T.ShaderMaterial({
@@ -748,7 +818,9 @@ function startWorlds(sceneCount, visit) {
  }`,
       })
       for (const x of [-3.43, 3.43]) {
+        yield
         for (let j = 0; j < 6; j++) {
+          yield
           const z = -9 + j * 4
           if (x < 0 && j === 4) continue
           const glow = new T.Mesh(beamGeometry, shine)
@@ -758,9 +830,11 @@ function startWorlds(sceneCount, visit) {
         }
       }
       for (let j = 0; j < 90; j++) {
+        yield
         const z = rand() * 15 - 4
         const x = (j % 2 ? 1 : -1) * (2.95 + rand() * 0.54)
         for (let k = 0; k < 12; k++) {
+          yield
           const a = (k * tau) / 12
           const length = 0.13 + rand() * 0.32
           add(
@@ -791,13 +865,28 @@ function startWorlds(sceneCount, visit) {
       updates.push((t) => (motes.position.y = Math.sin(t * 0.38) * 0.43))
     }
     const builders = [observatory, harbor, garden, forge, grove, cathedral]
-    builders[index]()
+    yield* builders[index]()
+    // The gears and bridge animate their parent groups, never individual teeth or planks.
+    for (const nodes of rigidParts.values()) {
+      if (nodes.length < 2) continue
+      yield
+      const { geometry, material, parent } = nodes[0]
+      const mesh = new T.InstancedMesh(geometry, material, nodes.length)
+      nodes.forEach((node, i) => {
+        node.updateMatrix()
+        mesh.setMatrixAt(i, node.matrix)
+        parent.remove(node)
+      })
+      parent.add(mesh)
+    }
     for (const { geo, mat, items } of batches.values()) {
       const mesh = new T.InstancedMesh(geo, mat, items.length)
-      items.forEach(([matrix, color], i) => {
+      for (let i = 0; i < items.length; i++) {
+        if ((i & 511) === 0) yield
+        const [matrix, color] = items[i]
         mesh.setMatrixAt(i, matrix)
         mesh.setColorAt(i, color)
-      })
+      }
       mesh.castShadow = mesh.receiveShadow = !mat.isMeshBasicMaterial
       scene.add(mesh)
     }
@@ -871,14 +960,19 @@ function startWorlds(sceneCount, visit) {
       if (water) {
         water.position.y = index === 1 ? -1 : power * 1.35
         water.material.uniforms.time.value = t
-        mirror.copy(eye)
-        mirror.position.y = 2 * water.position.y - eye.position.y
-        mirror.lookAt(look.x, 2 * water.position.y - look.y, look.z)
-        water.visible = false
-        renderer.setRenderTarget(target)
-        renderer.render(scene, mirror)
-        water.visible = true
-        renderer.setRenderTarget(null)
+        // Water ripples still animate every frame; the reflected world refreshes at most 30 Hz.
+        if (reflectedWorld !== index || t - reflectedAt >= 1 / 30 - 0.001) {
+          reflectedWorld = index
+          reflectedAt = t
+          mirror.copy(eye)
+          mirror.position.y = 2 * water.position.y - eye.position.y
+          mirror.lookAt(look.x, 2 * water.position.y - look.y, look.z)
+          water.visible = false
+          renderer.setRenderTarget(target)
+          renderer.render(scene, mirror)
+          water.visible = true
+          renderer.setRenderTarget(null)
+        }
       }
       renderer.setRenderTarget(output)
       renderer.render(scene, eye)
@@ -889,9 +983,24 @@ function startWorlds(sceneCount, visit) {
   let mouse = 0,
     last = 0,
     position = 0
-  const worlds = []
+  const worlds = [], builders = [], needsShadow = []
+  // Never construct a whole world inside the first frame that needs it.
+  // Resume just one generator per frame; a jump prioritizes its destination.
+  function prepare(index) {
+    if (index < 0 || index >= sceneCount || worlds[index]) return
+    const job = builders[index] || (builders[index] = build(index))
+    const until = performance.now() + 4
+    do {
+      const step = job.next()
+      if (step.done) {
+        worlds[index] = step.value
+        builders[index] = null
+        needsShadow[index] = true
+        break
+      }
+    } while (performance.now() < until)
+  }
   canvas.onpointermove = (e) => (mouse = e.clientX / innerWidth - 0.5)
-  const passes = [new T.WebGLRenderTarget(1,1),new T.WebGLRenderTarget(1,1)]
   const composite = new T.Scene()
   const screen = new T.Camera()
   const blend = new T.ShaderMaterial({
@@ -907,9 +1016,9 @@ function startWorlds(sceneCount, visit) {
   })
   composite.add(new T.Mesh(new T.PlaneGeometry(2,2),blend))
   function drawWorld(index,time,dt,progress,output){
-    if(!worlds[index]){
-      worlds[index]=build(index)
-      renderer.shadowMap.needsUpdate=true
+    if (needsShadow[index]) {
+      renderer.shadowMap.needsUpdate = true
+      needsShadow[index] = false
     }
     worlds[index](time,dt,progress,mouse,output)
   }
@@ -917,18 +1026,23 @@ function startWorlds(sceneCount, visit) {
     requestAnimationFrame(frame)
     const dt=Math.min(.18,(ms-last)/1000)
     last=ms
-    if(!scrollY){position=0;return}
+    if (document.hidden) return
+    if (!scrollY) { position = 0; prepare(0); return }
     const goal=T.MathUtils.clamp((scrollY/innerHeight-1)/2.5,0,sceneCount)
     position+=(goal-position)*(1-Math.exp(-dt*9))
     const index=Math.min(sceneCount-1,Math.floor(position))
     const progress=position-index
     const amount=index===sceneCount-1?0:T.MathUtils.smoothstep(progress,.65,1)
-    visit(amount>.5?index+1:index)
-    if(amount===0){
+    if (!worlds[index]) prepare(index)
+    else if (amount > 0 && !worlds[index + 1]) prepare(index + 1)
+    else prepare(index + (goal < position ? -1 : 1))
+    if (!worlds[index]) return
+    const canBlend = amount > 0 && !!worlds[index + 1]
+    visit(canBlend && amount > .5 ? index + 1 : index)
+    if (!canBlend) {
       drawWorld(index,ms*.001,dt,progress,null)
       return
     }
-    for(const pass of passes)pass.setSize(canvas.width,canvas.height)
     drawWorld(index,ms*.001,dt,progress,passes[0])
     drawWorld(index+1,ms*.001,dt,(amount-1)*.18,passes[1])
     blend.uniforms.amount.value=amount
