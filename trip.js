@@ -12,7 +12,7 @@ function tone(freq){
 }
 sound.onclick=()=>{
  if(audio){audio.close();audio=null}else{audio=new AudioContext();tone(523)}
- sound.textContent=audio?'♫ Звук вкл':'♫ Звук выкл'
+ sound.textContent=audio?' Звук вкл':' Звук выкл'
  sound.setAttribute('aria-pressed',!!audio)
 }
 const portrait=document.querySelector('#person .fedya')
@@ -34,9 +34,9 @@ function speak(figure,text){
 }
 
 const lines=[
- 'дарова челики короче это мега жесный сайт мой. ура круто!!!',
- 'я Федька. тут я показываю, как умею оживлять сайты.',
- 'крути вниз, я покажу тебе шесть миров!'
+ 'дарова челики короче это мега жесткий сайт мой. ура круто!!!',
+ 'я Федька. тут я показываю пенис',
+ 'крути вниз, лох!'
 ]
 let line=0
 function dismissible(element){
