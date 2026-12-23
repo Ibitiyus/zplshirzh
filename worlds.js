@@ -1,4 +1,4 @@
-function startWorlds(enabled, visit) {
+function startWorlds(sceneCount, visit) {
   const T = THREE
   const canvas = document.querySelector('canvas')
   const renderer = new T.WebGLRenderer({ canvas, antialias: true })
@@ -847,9 +847,10 @@ function startWorlds(enabled, visit) {
       water.rotation.x = -Math.PI / 2
       scene.add(water)
     }
-    let power = 0
-    function render(t, dt, distance, mouse, offset) {
-      power += (Number(enabled[index]) - power) * (1 - Math.exp(-dt * 3))
+
+    function render(t, dt, progress, mouse, output) {
+      const power = T.MathUtils.smoothstep(progress, 0.06, 0.62)
+      const distance = progress
       for (const update of updates) update(t, power, dt)
       const [x, y, z, focus, sway] = [
         [0, 2.8, 14, 5, 1.4],
@@ -859,11 +860,12 @@ function startWorlds(enabled, visit) {
         [0.1, 1.86, 14, 1.52, 1.1],
         [0.56, 2.1, 14, 5, 0.65],
       ][index]
-      const look = vec(0, focus - distance * 4, -10)
+      const retreat = index === 0 || index === 3
+      const look = vec(0, focus - distance * 1.5, -24)
       eye.position.set(
         x + mouse * 1.6 + sway * Math.sin(distance * 5),
-        y - distance * 2.2,
-        z - distance * 10 + Math.cos(t * 0.17) * 0.45,
+        y + distance * (retreat ? 5 : -0.75),
+        z + distance * (retreat ? 12 : index === 1 ? -24 : -13) + Math.cos(t * 0.17) * 0.45,
       )
       eye.lookAt(look)
       if (water) {
@@ -878,13 +880,9 @@ function startWorlds(enabled, visit) {
         water.visible = true
         renderer.setRenderTarget(null)
       }
-      // Clip only the main pass. Reflections always use the full offscreen target.
-      renderer.setViewport(0, offset, innerWidth, innerHeight)
-      renderer.setScissor(0, Math.max(0, offset), innerWidth, innerHeight - Math.abs(offset))
-      renderer.setScissorTest(true)
+      renderer.setRenderTarget(output)
       renderer.render(scene, eye)
-      renderer.setScissorTest(false)
-      renderer.setViewport(0, 0, innerWidth, innerHeight)
+      renderer.setRenderTarget(null)
     }
     return render
   }
@@ -893,29 +891,50 @@ function startWorlds(enabled, visit) {
     position = 0
   const worlds = []
   canvas.onpointermove = (e) => (mouse = e.clientX / innerWidth - 0.5)
-  function frame(ms) {
+  const passes = [new T.WebGLRenderTarget(1,1),new T.WebGLRenderTarget(1,1)]
+  const composite = new T.Scene()
+  const screen = new T.Camera()
+  const blend = new T.ShaderMaterial({
+    uniforms:{before:{value:passes[0].texture},after:{value:passes[1].texture},amount:{value:0},forward:{value:1},aspect:{value:1}},
+    vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader:`varying vec2 v;uniform sampler2D before,after;uniform float amount,forward,aspect;
+      void main(){
+       float radius=length((v-vec2(.5,.52))*vec2(aspect,1.))/length(vec2(aspect,.99));
+       float mask=mix(amount,1.-smoothstep(amount*.86-.26,amount*.86,radius),forward);
+       gl_FragColor=mix(texture2D(before,v),texture2D(after,v),mask);
+       #include <colorspace_fragment>
+      }`
+  })
+  composite.add(new T.Mesh(new T.PlaneGeometry(2,2),blend))
+  function drawWorld(index,time,dt,progress,output){
+    if(!worlds[index]){
+      worlds[index]=build(index)
+      renderer.shadowMap.needsUpdate=true
+    }
+    worlds[index](time,dt,progress,mouse,output)
+  }
+  function frame(ms){
     requestAnimationFrame(frame)
-    const dt = Math.min(0.18, (ms - last) / 1000)
-    last = ms
-    if (scrollY === 0) {
-      position = 0
-      visit(position)
+    const dt=Math.min(.18,(ms-last)/1000)
+    last=ms
+    if(!scrollY){position=0;return}
+    const goal=T.MathUtils.clamp((scrollY/innerHeight-1)/2.5,0,sceneCount)
+    position+=(goal-position)*(1-Math.exp(-dt*9))
+    const index=Math.min(sceneCount-1,Math.floor(position))
+    const progress=position-index
+    const amount=index===sceneCount-1?0:T.MathUtils.smoothstep(progress,.65,1)
+    visit(amount>.5?index+1:index)
+    if(amount===0){
+      drawWorld(index,ms*.001,dt,progress,null)
       return
     }
-    const targetPosition = Math.max(0, Math.min(5, (scrollY / innerHeight - 1) / 2.5))
-    position += (targetPosition - position) * (1 - Math.exp(-dt * 8))
-    visit(position)
-    const top = Math.floor(position)
-    const shift = Math.round(innerHeight * T.MathUtils.smoothstep(position - top, 0.32, 0.68))
-    for (const index of [top, top + 1]) {
-      const offset = index === top ? shift : shift - innerHeight
-      if (Math.abs(offset) >= innerHeight || index >= enabled.length) continue
-      if (!worlds[index]) {
-        worlds[index] = build(index)
-        renderer.shadowMap.needsUpdate = true
-      }
-      worlds[index](ms * 0.001, dt, T.MathUtils.clamp(position - index, -0.45, 0.45), mouse, offset)
-    }
+    for(const pass of passes)pass.setSize(canvas.width,canvas.height)
+    drawWorld(index,ms*.001,dt,progress,passes[0])
+    drawWorld(index+1,ms*.001,dt,(amount-1)*.18,passes[1])
+    blend.uniforms.amount.value=amount
+    blend.uniforms.forward.value=index===0||index===3?0:1
+    blend.uniforms.aspect.value=canvas.width/canvas.height
+    renderer.render(composite,screen)
   }
   atlas.decode().then(() => {
     for (const update of maps) update()

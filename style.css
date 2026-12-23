@@ -1,9 +1,9 @@
 @font-face{font-family:pixel;src:url(files/press-start-2p-latin-400-normal.woff2)}
 @font-face{font-family:pixel;src:url(files/press-start-2p-cyrillic-400-normal.woff2);unicode-range:U+0400-04FF}
 *{box-sizing:border-box}
-body{margin:0;height:1450vh;font:clamp(11px,1.08vw,21px)/1.5 pixel,monospace}
+body{margin:0;height:1700vh;font:clamp(11px,1.08vw,21px)/1.5 pixel,monospace}
 main,canvas,#intro,#journey{position:fixed;inset:0;width:100%;height:100%;overflow:hidden}
-canvas{cursor:pointer}
+canvas{cursor:default}
 #intro{display:grid;place-items:center;background:white;animation:exit 2.4s forwards;pointer-events:none}
 #intro:before{content:'';position:absolute;inset:-40%;background:black;animation:wipe 2.4s forwards}
 strong{font:normal 8.6vw pixel;color:white;mix-blend-mode:difference;animation:appear 2.4s}
@@ -22,7 +22,7 @@ button:hover{background:#293bd7}
 #journey{color:white;visibility:hidden}
 header,footer{position:absolute;left:4%;right:4%;display:flex;align-items:center;justify-content:space-between}
 header{top:5%}footer{bottom:5%}
-#chat{position:absolute;bottom:56%;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;display:grid;justify-items:center;gap:12px}
+
 p{background:white;color:black;border:3px solid;margin:0;padding:13px 18px;box-shadow:4px 5px #291b39;animation:pop .35s}
 #next{position:absolute;left:50%;transform:translateX(-50%);bottom:4%;white-space:nowrap}
 @keyframes pop{from{opacity:0;transform:translateY(14px)}}
@@ -41,21 +41,20 @@ p{background:white;color:black;border:3px solid;margin:0;padding:13px 18px;box-s
 #journey{pointer-events:none;text-shadow:0 2px 6px #10103066}
 #journey button{pointer-events:auto;font:600 15px Arial;border-radius:30px;padding:13px 22px;background:#14142ce6;color:white}
 #journey button:hover{background:#393768}
-#journey #chat button{background:#fff;color:#16152e;box-shadow:0 8px 26px #14122a24;animation:pop .3s}
-#chat{top:12%;bottom:auto;gap:6px}
-#action{position:absolute;bottom:15%;left:50%;transform:translateX(-50%);white-space:nowrap}
-#journey #action{background:white;color:#1b1933}
-#journey #action:hover{background:#ffe895}
+
+
+
+
+
 footer{bottom:6%;font-size:clamp(12px,1.3vw,20px)}
-@media(max-width:700px){footer{bottom:5%}#action{bottom:19%}#journey button{font-size:13px;padding:12px 15px}#chat{top:14%}}
+@media(max-width:700px){footer{bottom:5%}#journey button{font-size:13px;padding:12px 15px}}
 @media(max-width:500px){
  footer{bottom:11%;font-size:10px}
  #next{bottom:3%}
 }
 #journey{background:linear-gradient(#03091366,transparent 24%,transparent 67%,#030714aa)}
-#journey #action,#journey #chat button{background:#121817b8;color:#fff4d8;border:1px solid #ecd8a875;backdrop-filter:blur(12px);font:italic 17px Georgia,serif}
-#journey #action:hover,#journey #chat button:hover{background:#483923ed}
-#journey #action{bottom:13%}
+
+
+
 #journey #next{background:transparent;text-shadow:0 2px 6px black}
-@media(max-width:500px){#journey #action{bottom:17%}}
 main{background:#101a23}canvas{background:#101a23}

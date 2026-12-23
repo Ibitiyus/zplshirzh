@@ -70,47 +70,14 @@ function transition(){
 onscroll=transition
 transition()
 
-const stops=[
- ['Обсерватория','глянь, как дышит небо','Зажечь сияние','Приглушить сияние'],
- ['Гавань','за мостом начинается сад','Опустить мост','Поднять мост'],
- ['Сад каруселей','билетик у тебя уже есть','Запустить карусели','Остановить карусели'],
- ['Мастерская','а если отмотать время?','Повернуть время вспять','Вернуть ход часов'],
- ['Грибной лес','тише, они ещё спят…','Разбудить лес','Усыпить лес'],
- ['Затопленный собор','вода помнит каждую ступень','Поднять воду','Спустить воду']
-]
-const enabled=stops.map(()=>false)
-const dismissed=new Set()
+const stops=['Обсерватория','Гавань','Сад каруселей','Мастерская','Грибной лес','Затопленный собор']
 let current=-1
-function updateAction(){
- action.textContent=stops[current][enabled[current]?3:2]
- action.setAttribute('aria-pressed',enabled[current])
-}
-function interact(){
- if(current<0)return
- enabled[current]=!enabled[current]
- updateAction()
- tone(330+current*75)
-}
-action.onclick=interact
-document.querySelector('canvas').onclick=interact
 next.onclick=()=>scrollTo({top:current===5?0:innerHeight*(1+2.5*(current+1)),behavior:'smooth'})
-function visit(index){
+startWorlds(stops.length,index=>{
+ if(index===current)return
  current=index
- chat.replaceChildren()
- if(index<0)return
- place.textContent=stops[index][0]
+ place.textContent=stops[index]
  count.textContent='0'+(index+1)+' / 06'
  next.textContent=index===5?'↑ В начало':'↓ Дальше'
- updateAction()
- if(!dismissed.has(index)){
-  const bubble=dismissible(document.createElement('button'))
-  bubble.textContent=stops[index][1]+'   ×'
-  bubble.addEventListener('click',()=>dismissed.add(index))
-  chat.append(bubble)
- }
  tone(440+index*55)
-}
-startWorlds(enabled,position=>{
- const index=scrollY<innerHeight*.5?-1:Math.round(position)
- if(index!==current)visit(index)
 })
